@@ -1,54 +1,24 @@
-# Codemagic workflow: builds the in-app player plugin, exports the Godot project and
-# produces an unsigned IPA for Sideloadly. Keep this file in the repository root
-# (if the Godot project is in a sub-folder the scripts below find it automatically).
 workflows:
-  noshorts-ios:
-    name: NoShorts IPA (Sideloadly)
+  build-ios-ipa:
+    name: Build YT4 iOS IPA
     instance_type: mac_mini_m2
-    max_build_duration: 60
-    environment:
-      xcode: latest
-      vars:
-        GODOT_VERSION: "4.3"
+    max_build_duration: 15
     scripts:
-      - name: Locate Godot project
+      - name: Build Xcode Project (Unsigned)
         script: |
-          PROJECT_FILE=$(find "$CM_BUILD_DIR" -maxdepth 3 -name project.godot | head -n 1)
-          [ -n "$PROJECT_FILE" ] || { echo "project.godot not found"; exit 1; }
-          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$CM_ENV"
-      - name: Install Godot and iOS export template
+          xcodebuild \
+            -project YT4.xcodeproj \
+            -scheme YT4 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Package into IPA
         script: |
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
-          unzip -q godot.zip && mv Godot.app /Applications/Godot.app
-          curl -fsSL -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          T="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p "$T" && unzip -q templates.tpz "templates/ios.zip" "templates/version.txt" -d tpl
-          cp tpl/templates/* "$T/"
-      - name: Build YouTubePlayer plugin
-        script: bash "$PROJECT_DIR/native/ios/YouTubePlayer/build_plugin.sh"
-      - name: Export Xcode project
-        script: |
-          cd "$PROJECT_DIR"
-          mkdir -p build/ios
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --import || true
-          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/NoShorts.ipa
-          ls -la build/ios
-      - name: Build unsigned archive
-        script: |
-          cd "$PROJECT_DIR"
-          XCODEPROJ=$(find build/ios -maxdepth 2 -name "*.xcodeproj" | head -n 1)
-          [ -n "$XCODEPROJ" ] || { echo "no .xcodeproj after export"; exit 1; }
-          SCHEME=$(basename "$XCODEPROJ" .xcodeproj)
-          xcodebuild -project "$XCODEPROJ" -scheme "$SCHEME" -configuration Release -sdk iphoneos \
-            -archivePath "$CM_BUILD_DIR/build/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
-      - name: Package IPA
-        script: |
-          mkdir -p "$CM_BUILD_DIR/ipa/Payload"
-          APP=$(find "$CM_BUILD_DIR/build/App.xcarchive/Products/Applications" -name "*.app" | head -n 1)
-          [ -n "$APP" ] || { echo ".app not found in archive"; exit 1; }
-          cp -R "$APP" "$CM_BUILD_DIR/ipa/Payload/"
-          (cd "$CM_BUILD_DIR/ipa" && zip -qr NoShorts.ipa Payload)
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/YT4.app Payload/
+          zip -r YT4.ipa Payload
     artifacts:
-      - ipa/NoShorts.ipa
+      - YT4.ipa
