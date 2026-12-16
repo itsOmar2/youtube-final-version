@@ -10,14 +10,15 @@ workflows:
           chmod +x build_plugin.sh
           ./build_plugin.sh
           cd ../../..
-          # نسخ المكتبة الناتجة إلى مجلد المشروع الرئيسي
+          # نسخ مكتبة المشغل فقط إلى مجلد المشروع الرئيسي
           find native -name "*.xcframework" -exec cp -r {} . \;
-          # ربط المكتبة بمشروع Xcode إذا لم تكن مربوطة
+          # ربط مكتبة المشغل فقط بمشروع Xcode (مع تجاهل مكتبات visionOS)
           ruby -e '
             require "xcodeproj"
             project = Xcodeproj::Project.open("YT4.xcodeproj")
             target = project.targets.first
             Dir.glob("*.xcframework").each do |fw|
+              next if fw.downcase.include?("visionos")
               next if project.files.any? { |f| f.path == fw }
               file_ref = project.main_group.new_file(fw)
               target.frameworks_build_phase.add_file_reference(file_ref)
