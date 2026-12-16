@@ -1,0 +1,79 @@
+name: Build IPA for Sideloadly
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  build-ipa:
+    # macos-14 (Apple Silicon) is a fixed label; "macos-latest" can queue longer.
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate Godot project
+        id: paths
+        run: |
+          PROJECT_FILE=$(find . -maxdepth 3 -name project.godot -not -path "./.git/*" | head -n 1)
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "لم يتم العثور على project.godot"; exit 1
+          fi
+          echo "project_dir=$(dirname "$PROJECT_FILE")" >> "$GITHUB_OUTPUT"
+
+      - name: Install Godot and iOS export template
+        run: |
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q godot.zip
+          sudo mv Godot.app /Applications/Godot.app
+          curl -fsSL -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p "$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q templates.tpz "templates/ios.zip" "templates/version.txt" -d tpl
+          cp tpl/templates/* "$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable/"
+
+      - name: Build YouTubePlayer plugin (in-app player)
+        run: bash "${{ steps.paths.outputs.project_dir }}/native/ios/YouTubePlayer/build_plugin.sh"
+
+      - name: Export Xcode project from Godot
+        working-directory: ${{ steps.paths.outputs.project_dir }}
+        run: |
+          mkdir -p build/ios
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --import || true
+          /Applications/Godot.app/Contents/MacOS/Godot --headless --export-release "iOS" build/ios/NoShorts.ipa
+          ls -la build/ios
+
+      - name: Build unsigned archive
+        working-directory: ${{ steps.paths.outputs.project_dir }}
+        run: |
+          XCODEPROJ=$(find build/ios -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          if [ -z "$XCODEPROJ" ]; then echo "لم يتم العثور على .xcodeproj بعد التصدير"; exit 1; fi
+          SCHEME=$(basename "$XCODEPROJ" .xcodeproj)
+          xcodebuild \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/build/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Package IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          APP_PATH=$(find "$RUNNER_TEMP/build/App.xcarchive/Products/Applications" -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then echo "لم يتم العثور على .app داخل الأرشيف"; exit 1; fi
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qr NoShorts.ipa Payload)
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sideloadly-ipa
+          path: ${{ runner.temp }}/ipa/NoShorts.ipa
