@@ -11,7 +11,7 @@ env:
 jobs:
   build-ipa:
     # macos-14 (Apple Silicon) is a fixed label; "macos-latest" can queue longer.
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
