@@ -1,9 +1,29 @@
 workflows:
   build-ios-ipa:
-    name: Build YT4 iOS IPA
+    name: Build YT4 with YouTubePlayer
     instance_type: mac_mini_m2
     max_build_duration: 15
     scripts:
+      - name: Build YouTubePlayer Plugin
+        script: |
+          cd native/ios/YouTubePlayer
+          chmod +x build_plugin.sh
+          ./build_plugin.sh
+          cd ../../..
+          # نسخ المكتبة الناتجة إلى مجلد المشروع الرئيسي
+          find native -name "*.xcframework" -exec cp -r {} . \;
+          # ربط المكتبة بمشروع Xcode إذا لم تكن مربوطة
+          ruby -e '
+            require "xcodeproj"
+            project = Xcodeproj::Project.open("YT4.xcodeproj")
+            target = project.targets.first
+            Dir.glob("*.xcframework").each do |fw|
+              next if project.files.any? { |f| f.path == fw }
+              file_ref = project.main_group.new_file(fw)
+              target.frameworks_build_phase.add_file_reference(file_ref)
+            end
+            project.save
+          '
       - name: Build Xcode Project (Unsigned)
         script: |
           xcodebuild \
